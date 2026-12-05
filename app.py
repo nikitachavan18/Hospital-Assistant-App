@@ -4,6 +4,7 @@ Run with:  python -m streamlit run app.py
 import itertools
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 from urllib.parse import quote
@@ -178,6 +179,85 @@ def home_bottom_html() -> str:
 
 
 # ----------------------------------------------------------------------------
+# Reminders: 1 day, 6 hours, 4 hours and 2 hours before the appointment
+# ----------------------------------------------------------------------------
+IST = timezone(timedelta(hours=5, minutes=30))  # India time (no daylight saving)
+STAGES = [(24, "1 day"), (6, "6 hours"), (4, "4 hours"), (2, "2 hours")]
+
+
+def appt_start(a: dict):
+    try:
+        return datetime.strptime(f'{a["date"]} {a["time"]}', "%Y-%m-%d %H:%M").replace(tzinfo=IST)
+    except Exception:
+        return None
+
+
+def due_stage(hours_left: float):
+    """Which reminder is due now: the smallest window (24, 6, 4, 2) that still fits."""
+    if hours_left <= 0 or hours_left > 24:
+        return None
+    return min(h for h, _ in STAGES if hours_left <= h)
+
+
+def reminder_text(a: dict, stage: int, start: datetime) -> str:
+    name = a.get("patient_name", "")
+    doctor = DOCTOR.get("name", "the doctor")
+    time_txt = start.strftime("%I:%M %p").lstrip("0")
+    date_txt = start.strftime("%A, %d %B %Y")
+    if stage == 24:
+        return (f"Hello {name}, this is a reminder from {CLINIC_NAME}. You have an appointment "
+                f"with {doctor} tomorrow, {date_txt} at {time_txt}. Address: {ADDRESS}. "
+                f"To reschedule or cancel, please reply to this message or call {PHONE}.")
+    if stage == 6:
+        return (f"Hello {name}, a reminder from {CLINIC_NAME}: your appointment with {doctor} "
+                f"is today at {time_txt}. Please reply here if you need to change it.")
+    if stage == 4:
+        return (f"Hello {name}, your appointment with {doctor} is in about 4 hours, at "
+                f"{time_txt} today. Please arrive 10 minutes early. {CLINIC_NAME}")
+    return (f"Hello {name}, your appointment with {doctor} is in about 2 hours, at {time_txt}. "
+            f"See you soon at {CLINIC_NAME}. Address: {ADDRESS}.")
+
+
+def reminders_block():
+    st.subheader("Reminders to send")
+    st.caption("Reminders are due 1 day, 6, 4 and 2 hours before each visit (India time). "
+               "Tap Send on WhatsApp, press Send in WhatsApp, then Mark as sent.")
+    now = datetime.now(IST)
+    due = []
+    for appt_id, a in APPOINTMENTS.items():
+        if a.get("status") != "confirmed":
+            continue
+        start = appt_start(a)
+        if start is None:
+            continue
+        stage = due_stage((start - now).total_seconds() / 3600)
+        if stage is None:
+            continue
+        if str(stage) in (a.get("reminders_sent") or "").split(","):
+            continue
+        due.append((start, appt_id, a, stage))
+    if not due:
+        st.info("No reminders due right now.")
+        return
+    labels = dict(STAGES)
+    for start, appt_id, a, stage in sorted(due, key=lambda x: x[0]):
+        cols = st.columns([4, 2, 2])
+        cols[0].markdown(f"**{a['patient_name']}**, {start.strftime('%d %b, %I:%M %p')}: "
+                         f"{labels[stage]} reminder")
+        number = a.get("patient_contact")
+        if number:
+            link = f"https://wa.me/91{number}?text={quote(reminder_text(a, stage, start))}"
+            cols[1].markdown(f"[Send on WhatsApp]({link})")
+        else:
+            cols[1].write("No mobile number")
+        if cols[2].button("Mark as sent", key=f"sent_{appt_id}_{stage}"):
+            sent = [s for s in (a.get("reminders_sent") or "").split(",") if s]
+            a["reminders_sent"] = ",".join(sent + [str(stage)])
+            save_appointments()
+            st.rerun()
+
+
+# ----------------------------------------------------------------------------
 # Navigation
 # ----------------------------------------------------------------------------
 PAGES = ["Home", "Book appointment", "Doctor view"]
@@ -256,13 +336,23 @@ if page == "Doctor view":
                 tools.cancel_appointment(cancel_id)
                 save_appointments()
                 st.rerun()
+    st.divider()
+    reminders_block()
+    st.divider()
     st.download_button("Download backup (CSV)", data=all_df.to_csv(index=False),
                        file_name="appointments_backup.csv", mime="text/csv")
     if storage.using_database():
         st.caption("Saved in: online database")
     else:
+        missing = [n for n in ("SUPABASE_URL", "SUPABASE_KEY") if not os.getenv(n, "").strip()]
+        try:
+            seen = ", ".join(sorted(str(k) for k in st.secrets.keys())) or "none"
+        except Exception:
+            seen = "none"
         st.error("Bookings are NOT saved permanently. They are kept in a temporary file "
-                 "that is erased when the app restarts. Connect the database in Secrets.")
+                 "that is erased when the app restarts. Connect the database in Secrets.\n\n"
+                 f"Missing in Secrets: {', '.join(missing) or 'nothing'}.\n\n"
+                 f"Secret names the app can see: {seen}")
     if st.button("Refresh"):
         st.rerun()
     st.stop()
