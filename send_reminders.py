@@ -11,6 +11,7 @@ import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 import requests
 
@@ -22,6 +23,10 @@ DOCTOR_NAME = os.getenv("DOCTOR_NAME", "Dr. Avinash Shankar Sherker")
 ADDRESS = os.getenv("CLINIC_ADDRESS", "Shivanjali Lane No 2, Katraj - Ambegaon BK Rd, "
                     "Ambegaon Budruk, Pune, Maharashtra 411046")
 PHONE = os.getenv("CLINIC_PHONE", "8668992833")
+# Google Maps link sent in the message. Best: open your clinic on Google Maps, tap Share,
+# copy the link, and replace everything after "MAP_LINK =" with it, in quotes.
+MAP_LINK = os.getenv("CLINIC_MAP_LINK") or (
+    "https://www.google.com/maps/search/?api=1&query=" + quote(f"{CLINIC_NAME} {ADDRESS}"))
 
 IST = timezone(timedelta(hours=5, minutes=30))  # India time (no daylight saving)
 STAGES = [24, 6, 4, 2]            # hours before the appointment
@@ -107,7 +112,7 @@ def template_params(a: dict, start: datetime, now: datetime, hours_left: float, 
     time_txt = start.strftime("%I:%M %p").lstrip("0")
     date_txt = f"{start.strftime('%A, %d %B %Y')} at {time_txt}"
     return [str(a.get("patient_name", "")).strip() or "Patient", CLINIC_NAME, DOCTOR_NAME,
-            when, date_txt, ADDRESS, PHONE]
+            when, date_txt, MAP_LINK, PHONE]
 
 
 def send_whatsapp(number: str, params: list) -> None:
