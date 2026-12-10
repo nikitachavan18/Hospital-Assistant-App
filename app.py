@@ -44,9 +44,7 @@ ADDRESS = ("Shivanjali Lane No 2, Katraj - Ambegaon BK Rd, near Dattanagar, "
 TIMING = "10 am to 8 pm"
 # Google Maps link used in the reminder messages. Best: open your clinic on Google Maps,
 # tap Share, copy the link, and replace everything after "MAP_LINK =" with it, in quotes.
-MAP_LINK = os.getenv("CLINIC_MAP_LINK") or (
-    "https://www.google.com/maps/search/?api=1&query="
-    + quote(f"{CLINIC_NAME} {', '.join(ADDRESS.split(',')[-3:]).strip()}"))
+MAP_LINK = os.getenv("CLINIC_MAP_LINK") or "https://maps.app.goo.gl/YXPtwJpuTCwgZTbt8"
 DOCTOR_INTRO = ("Dr. Avinash Shankar Sherker is an orthodontist whose care focuses on "
                 "precision, aesthetics and comfort. He treats children, teens and adults "
                 "with braces, clear aligners and bite correction, and also offers early "

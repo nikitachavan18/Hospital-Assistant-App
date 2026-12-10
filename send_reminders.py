@@ -25,9 +25,7 @@ ADDRESS = os.getenv("CLINIC_ADDRESS", "Shivanjali Lane No 2, Katraj - Ambegaon B
 PHONE = os.getenv("CLINIC_PHONE", "8668992833")
 # Google Maps link sent in the message. Best: open your clinic on Google Maps, tap Share,
 # copy the link, and replace everything after "MAP_LINK =" with it, in quotes.
-MAP_LINK = os.getenv("CLINIC_MAP_LINK") or (
-    "https://www.google.com/maps/search/?api=1&query="
-    + quote(f"{CLINIC_NAME} {', '.join(ADDRESS.split(',')[-3:]).strip()}"))
+MAP_LINK = os.getenv("CLINIC_MAP_LINK") or "https://maps.app.goo.gl/YXPtwJpuTCwgZTbt8"
 
 IST = timezone(timedelta(hours=5, minutes=30))  # India time (no daylight saving)
 STAGES = [24, 6, 4, 2]            # hours before the appointment
