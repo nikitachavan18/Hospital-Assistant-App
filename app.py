@@ -45,7 +45,8 @@ TIMING = "10 am to 8 pm"
 # Google Maps link used in the reminder messages. Best: open your clinic on Google Maps,
 # tap Share, copy the link, and replace everything after "MAP_LINK =" with it, in quotes.
 MAP_LINK = os.getenv("CLINIC_MAP_LINK") or (
-    "https://www.google.com/maps/search/?api=1&query=" + quote(f"{CLINIC_NAME} {ADDRESS}"))
+    "https://www.google.com/maps/search/?api=1&query="
+    + quote(f"{CLINIC_NAME} {', '.join(ADDRESS.split(',')[-3:]).strip()}"))
 DOCTOR_INTRO = ("Dr. Avinash Shankar Sherker is an orthodontist whose care focuses on "
                 "precision, aesthetics and comfort. He treats children, teens and adults "
                 "with braces, clear aligners and bite correction, and also offers early "
@@ -207,19 +208,19 @@ def reminder_text(a: dict, stage: int, start: datetime) -> str:
     name = a.get("patient_name", "")
     doctor = DOCTOR.get("name", "the doctor")
     time_txt = start.strftime("%I:%M %p").lstrip("0")
-    date_txt = start.strftime("%A, %d %B %Y")
+    date_txt = start.strftime("%a, %d %b")
     if stage == 24:
-        return (f"Hello {name}, this is a reminder from {CLINIC_NAME}. You have an appointment "
-                f"with {doctor} tomorrow, {date_txt} at {time_txt}. Location: {MAP_LINK}\n"
-                f"To reschedule or cancel, please reply to this message or call {PHONE}.")
+        return (f"Hello {name}, reminder from {CLINIC_NAME}: your appointment with {doctor} "
+                f"is tomorrow, {date_txt} at {time_txt}.\nLocation: {MAP_LINK}\n"
+                f"To change, call {PHONE}.")
     if stage == 6:
-        return (f"Hello {name}, a reminder from {CLINIC_NAME}: your appointment with {doctor} "
-                f"is today at {time_txt}. Please reply here if you need to change it.")
+        return (f"Hello {name}, reminder: your appointment with {doctor} is today at "
+                f"{time_txt}. {CLINIC_NAME}")
     if stage == 4:
-        return (f"Hello {name}, your appointment with {doctor} is in about 4 hours, at "
-                f"{time_txt} today. Please arrive 10 minutes early. {CLINIC_NAME}")
-    return (f"Hello {name}, your appointment with {doctor} is in about 2 hours, at {time_txt}. "
-            f"See you soon at {CLINIC_NAME}. Location: {MAP_LINK}")
+        return (f"Hello {name}, your appointment with {doctor} is today at {time_txt}. "
+                "Please arrive 10 minutes early.")
+    return (f"Hello {name}, your appointment is in about 2 hours, at {time_txt}.\n"
+            f"Location: {MAP_LINK}")
 
 
 def reminders_block():

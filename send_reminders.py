@@ -26,7 +26,8 @@ PHONE = os.getenv("CLINIC_PHONE", "8668992833")
 # Google Maps link sent in the message. Best: open your clinic on Google Maps, tap Share,
 # copy the link, and replace everything after "MAP_LINK =" with it, in quotes.
 MAP_LINK = os.getenv("CLINIC_MAP_LINK") or (
-    "https://www.google.com/maps/search/?api=1&query=" + quote(f"{CLINIC_NAME} {ADDRESS}"))
+    "https://www.google.com/maps/search/?api=1&query="
+    + quote(f"{CLINIC_NAME} {', '.join(ADDRESS.split(',')[-3:]).strip()}"))
 
 IST = timezone(timedelta(hours=5, minutes=30))  # India time (no daylight saving)
 STAGES = [24, 6, 4, 2]            # hours before the appointment
@@ -110,7 +111,7 @@ def template_params(a: dict, start: datetime, now: datetime, hours_left: float, 
     day = "today" if start.date() == now.date() else "tomorrow"
     when = day if stage == STAGES[0] else f"today, in about {max(1, round(hours_left))} hours"
     time_txt = start.strftime("%I:%M %p").lstrip("0")
-    date_txt = f"{start.strftime('%A, %d %B %Y')} at {time_txt}"
+    date_txt = f"{start.strftime('%a, %d %b')} at {time_txt}"
     return [str(a.get("patient_name", "")).strip() or "Patient", CLINIC_NAME, DOCTOR_NAME,
             when, date_txt, MAP_LINK, PHONE]
 
