@@ -212,7 +212,7 @@ def reminder_text(a: dict, stage: int, start: datetime) -> str:
     if stage == 24:
         return (f"Hello {name}, reminder from {CLINIC_NAME}: your appointment with {doctor} "
                 f"is tomorrow, {date_txt} at {time_txt}.\nLocation: {MAP_LINK}\n"
-                f"To change, call {PHONE}.")
+                f"To reschedule or cancel, please reply to this message or call {PHONE}.")
     if stage == 6:
         return (f"Hello {name}, reminder: your appointment with {doctor} is today at "
                 f"{time_txt}. {CLINIC_NAME}")
