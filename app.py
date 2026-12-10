@@ -22,7 +22,7 @@ load_dotenv(BASE / "Hospital_Assistant" / ".env")
 # When deployed online, keys come from Streamlit "Secrets" instead of .env
 try:
     for _k in ("GEMINI_API_KEY", "GEMINI_MODEL", "DOCTOR_PIN", "SUPABASE_URL", "SUPABASE_KEY",
-               "REQUIRE_DATABASE"):
+               "REQUIRE_DATABASE", "CLINIC_MAP_LINK"):
         if _k in st.secrets:
             os.environ[_k] = str(st.secrets[_k])
 except Exception:
