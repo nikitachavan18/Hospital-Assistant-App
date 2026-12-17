@@ -31,7 +31,7 @@ except Exception:
 import storage  # noqa: E402
 from Hospital_Assistant import tools  # noqa: E402
 from Hospital_Assistant.agent import OrthoAgent  # noqa: E402
-from Hospital_Assistant.data import APPOINTMENTS, DOCTORS  # noqa: E402
+from Hospital_Assistant.data import APPOINTMENTS, DAILY_SLOTS, DOCTORS, VISIT_TYPES  # noqa: E402
 
 # ----------------------------------------------------------------------------
 # EDIT YOUR CLINIC DETAILS HERE
@@ -113,6 +113,9 @@ button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover{backgro
 button[kind="secondary"], [data-testid="stBaseButton-secondary"]{background-color:#fff !important;border:1.5px solid #0F766E !important;font-weight:700 !important;white-space:nowrap !important}
 [data-testid="stBaseButton-secondary"] p, button[kind="secondary"] p{color:#0F766E !important;font-weight:700 !important}
 button[kind="secondary"]:hover, [data-testid="stBaseButton-secondary"]:hover{background-color:#D8ECE8 !important}
+button[kind="secondary"]:disabled, [data-testid="stBaseButton-secondary"]:disabled{background-color:#E5E7EB !important;border:1.5px solid #D1D5DB !important;opacity:1 !important}
+[data-testid="stBaseButton-secondary"]:disabled p, button[kind="secondary"]:disabled p{color:#9CA3AF !important}
+.legend{font-size:14px;color:#2D4448;margin:4px 0 12px}.dot{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin:0 6px 0 16px}.dot:first-child{margin-left:0}
 .hdr{background:#10282B;color:#fff;font-weight:700;font-size:28px;padding:18px 24px;border-radius:12px;margin-bottom:40px}
 .eyebrow{font-weight:700;color:#0F766E;margin-bottom:12px}
 .hero-h{font-family:Georgia,serif;font-weight:600;font-size:52px;line-height:1.1;color:#10282B;max-width:760px;margin-bottom:18px}
@@ -361,10 +364,80 @@ if page == "Doctor view":
     st.stop()
 
 # ============================================================================
-# BOOK APPOINTMENT (chat page)
+# BOOK APPOINTMENT: pick a time slot, or chat with the assistant
 # ============================================================================
+DOCTOR_ID = next(iter(DOCTORS))
 WELCOME = ("Hello! I can help you book or cancel an appointment and answer general "
            "questions about braces, aligners and retainers. How can I help?")
+
+
+def pick_slot(date_str: str, slot: str):
+    st.session_state.selected_slot = (date_str, slot)
+
+
+def slot_picker():
+    now = datetime.now(IST)
+    today = now.date()
+
+    done = st.session_state.get("last_booking")
+    if done:
+        st.success(f"Booked! Your appointment ID is {done['appointment_id']}: "
+                   f"{done['doctor']}, {done['date']} at {done['time']}.")
+        st.session_state.last_booking = None
+
+    picked = st.date_input("Choose a date", value=today, min_value=today,
+                           max_value=today + timedelta(days=60), key="slot_date")
+    date_str = picked.isoformat()
+    if picked.weekday() == 6:
+        st.warning("The clinic is closed on Sundays. Please choose another date.")
+        return
+
+    free = set(tools.check_availability(DOCTOR_ID, date_str).get("available_slots", []))
+    selected = st.session_state.get("selected_slot")
+    open_slots = []
+    st.markdown("**Choose a time**")
+    cols = st.columns(4)
+    for n, slot in enumerate(DAILY_SLOTS):
+        passed = picked == today and datetime.strptime(
+            f"{date_str} {slot}", "%Y-%m-%d %H:%M").replace(tzinfo=IST) <= now
+        available = slot in free and not passed
+        if available:
+            open_slots.append(slot)
+        with cols[n % 4]:
+            st.button(slot, key=f"slot_{date_str}_{slot}", disabled=not available,
+                      type="primary" if selected == (date_str, slot) else "secondary",
+                      on_click=pick_slot, args=(date_str, slot))
+    st.markdown('<div class="legend"><span class="dot" style="background:#fff;border:1.5px solid #0F766E">'
+                '</span>Available<span class="dot" style="background:#0F766E"></span>Selected'
+                '<span class="dot" style="background:#E5E7EB"></span>Booked or time passed</div>',
+                unsafe_allow_html=True)
+    st.caption(f"{len(open_slots)} of {len(DAILY_SLOTS)} slots remaining on {date_str}")
+
+    if not (selected and selected[0] == date_str and selected[1] in open_slots):
+        if not open_slots:
+            st.info("No slots left on this date. Please choose another date.")
+        return
+
+    st.success(f"Selected: {date_str} at {selected[1]}")
+    with st.form("slot_form"):
+        name = st.text_input("Patient name")
+        age = st.number_input("Age", min_value=1, max_value=120, value=25, step=1)
+        mobile = st.text_input("Mobile number (10 digits)")
+        visit = st.selectbox("Visit type", VISIT_TYPES)
+        submitted = st.form_submit_button("Confirm booking", type="primary")
+    if submitted:
+        if not name.strip():
+            st.error("Please enter the patient name.")
+            return
+        result = tools.book_appointment(name.strip(), int(age), mobile, DOCTOR_ID,
+                                        date_str, selected[1], visit)
+        if "error" in result:
+            st.error(result["error"])
+            return
+        save_appointments()
+        st.session_state.selected_slot = None
+        st.session_state.last_booking = result
+        st.rerun()
 
 
 def new_chat():
@@ -376,21 +449,30 @@ def new_chat():
     st.session_state.messages = [{"role": "assistant", "content": WELCOME}]
 
 
+with st.sidebar:
+    st.header("Clinic")
+    st.markdown(f"**{DOCTOR.get('name', '')}**  \n{DOCTOR.get('qualification', '')}")
+
+st.button("\u2190 Back to home", on_click=go_home, key="back_home")
+st.title("\U0001F9B7 Book an appointment")
+st.caption("Demo project. Not medical advice. In an emergency call 112 (ambulance 108). "
+           "Please do not enter real patient data.")
+mode = st.radio("How would you like to book?", ["Pick a time slot", "Chat with the assistant"],
+                horizontal=True, key="book_mode")
+
+if mode == "Pick a time slot":
+    slot_picker()
+    st.stop()
+
+# ---- chat with the assistant ----
 if "agent" not in st.session_state:
     new_chat()
 
 with st.sidebar:
-    st.header("Clinic")
-    st.markdown(f"**{DOCTOR.get('name', '')}**  \n{DOCTOR.get('qualification', '')}")
     st.divider()
     if st.button("Start new chat"):
         new_chat()
         st.rerun()
-
-st.button("← Back to home", on_click=go_home, key="back_home")
-st.title("🦷 Book an appointment")
-st.caption("Demo project. Not medical advice. In an emergency call 112 (ambulance 108). "
-           "Please do not enter real patient data.")
 
 for m in st.session_state.messages:
     with st.chat_message(m["role"]):
