@@ -40,6 +40,11 @@ WA_LANG = os.getenv("WHATSAPP_LANG", "en").strip()
 WA_VERSION = os.getenv("WHATSAPP_API_VERSION", "v26.0").strip()  # check Meta's docs
 WA_BASE = os.getenv("WHATSAPP_API_BASE", "https://graph.facebook.com").rstrip("/")
 DRY_RUN = os.getenv("DRY_RUN", "true").strip().lower() != "false"
+# Which service sends the WhatsApp message: "meta" (Meta Cloud API) or "aisensy"
+PROVIDER = os.getenv("WHATSAPP_PROVIDER", "meta").strip().lower()
+AISENSY_KEY = os.getenv("AISENSY_API_KEY", "").strip()
+AISENSY_CAMPAIGN = os.getenv("AISENSY_CAMPAIGN", "").strip()   # name of your LIVE API campaign
+AISENSY_BASE = os.getenv("AISENSY_API_BASE", "https://backend.aisensy.com").rstrip("/")
 
 
 def db_headers(extra=None):
@@ -105,11 +110,17 @@ def booked_too_late(a: dict, start: datetime, stage: int) -> bool:
 
 
 def template_params(a: dict, start: datetime, now: datetime, hours_left: float, stage: int) -> list:
-    """Values for {{1}}..{{7}} in the WhatsApp template (no line breaks allowed)."""
-    day = "today" if start.date() == now.date() else "tomorrow"
-    when = day if stage == STAGES[0] else f"today, in about {max(1, round(hours_left))} hours"
+    """Values for {{1}}..{{7}} in the WhatsApp template (no line breaks allowed).
+
+    Template: Hello {{1}}, reminder from {{2}}: your appointment with {{3}} is {{4}}, {{5}}.
+    """
     time_txt = start.strftime("%I:%M %p").lstrip("0")
-    date_txt = f"{start.strftime('%a, %d %b')} at {time_txt}"
+    if stage == STAGES[0]:  # the 1-day reminder
+        when = "today" if start.date() == now.date() else "tomorrow"
+        date_txt = f"{start.strftime('%a, %d %b')} at {time_txt}"
+    else:                   # 6, 4 and 2 hours before
+        when = "today"
+        date_txt = f"at {time_txt} (in about {max(1, round(hours_left))} hours)"
     return [str(a.get("patient_name", "")).strip() or "Patient", CLINIC_NAME, DOCTOR_NAME,
             when, date_txt, MAP_LINK, PHONE]
 
@@ -123,6 +134,22 @@ def send_whatsapp(number: str, params: list) -> None:
                          headers={"Authorization": f"Bearer {WA_TOKEN}"}, timeout=30)
     if not resp.ok:
         raise RuntimeError(f"WhatsApp error {resp.status_code}: {resp.text[:300]}")
+
+
+def send_aisensy(number: str, params: list, name: str) -> None:
+    """AiSensy API campaign: the template's {{1}}..{{7}} are filled from templateParams."""
+    body = {"apiKey": AISENSY_KEY, "campaignName": AISENSY_CAMPAIGN, "destination": "+91" + number,
+            "userName": name, "source": "appointment-reminder", "templateParams": params}
+    resp = requests.post(f"{AISENSY_BASE}/campaign/t1/api/v2", json=body, timeout=30)
+    if not resp.ok:
+        raise RuntimeError(f"AiSensy error {resp.status_code}: {resp.text[:300]}")
+
+
+def send_message(number: str, params: list, name: str) -> None:
+    if PROVIDER == "aisensy":
+        send_aisensy(number, params, name)
+    else:
+        send_whatsapp(number, params)
 
 
 def run(now: datetime) -> int:
@@ -153,7 +180,7 @@ def run(now: datetime) -> int:
             print(f"[DRY RUN] would send the {stage}-hour reminder for {a['id']} to ***{number[-4:]}: {params}")
             continue
         try:
-            send_whatsapp(number, params)
+            send_message(number, params, str(a.get("patient_name") or "Patient"))
         except Exception as e:
             print(f"FAILED {a['id']}: {e}")
             failed += 1
@@ -171,6 +198,8 @@ def run(now: datetime) -> int:
 if __name__ == "__main__":
     if not SUPABASE_URL or not SUPABASE_KEY:
         sys.exit("SUPABASE_URL and SUPABASE_KEY must be set.")
-    if not DRY_RUN and not (WA_TOKEN and WA_PHONE_ID):
+    if not DRY_RUN and PROVIDER == "aisensy" and not (AISENSY_KEY and AISENSY_CAMPAIGN):
+        sys.exit("AISENSY_API_KEY and AISENSY_CAMPAIGN must be set when DRY_RUN is false.")
+    if not DRY_RUN and PROVIDER != "aisensy" and not (WA_TOKEN and WA_PHONE_ID):
         sys.exit("WHATSAPP_TOKEN and WHATSAPP_PHONE_ID must be set when DRY_RUN is false.")
     sys.exit(run(datetime.now(IST)))
