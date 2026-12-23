@@ -263,6 +263,31 @@ def reminders_block():
             st.rerun()
 
 
+SLOT_MINUTES = 30  # length of one appointment slot
+
+
+def progress_of(a: dict, now: datetime) -> str:
+    """Completed / Pending (today), Upcoming (later days), Cancelled."""
+    if a.get("status") != "confirmed":
+        return "Cancelled"
+    start = appt_start(a)
+    if start is None:
+        return ""
+    if start.date() < now.date():
+        return "Completed"
+    if start.date() > now.date():
+        return "Upcoming"
+    return "Completed" if start + timedelta(minutes=SLOT_MINUTES) <= now else "Pending"
+
+
+def color_rows(row):
+    """Green = completed, red = not completed yet (today), grey = cancelled."""
+    styles = {"Completed": "background-color:#D1FAE5;color:#065F46",
+              "Pending": "background-color:#FEE2E2;color:#991B1B",
+              "Cancelled": "background-color:#E5E7EB;color:#6B7280"}
+    return [styles.get(row["Progress"], "")] * len(row)
+
+
 # ----------------------------------------------------------------------------
 # Navigation
 # ----------------------------------------------------------------------------
@@ -312,15 +337,23 @@ if page == "Doctor view":
         st.warning("Default PIN in use. Set DOCTOR_PIN in your secrets or .env.")
     st.subheader(f"Appointments for {DOCTOR.get('name', '')}")
 
+    now = datetime.now(IST)
     rows = [{"ID": i, "Patient": a["patient_name"],
              "Age": "" if a.get("patient_age") is None else str(a["patient_age"]),
              "Mobile": a.get("patient_contact") or "",
              "Date": a["date"], "Time": a["time"],
-             "Visit type": a["visit_type"], "Status": a["status"]}
+             "Visit type": a["visit_type"], "Status": a["status"],
+             "Progress": progress_of(a, now)}
             for i, a in APPOINTMENTS.items()]
-    df = pd.DataFrame(rows, columns=["ID", "Patient", "Age", "Mobile", "Date", "Time", "Visit type", "Status"])
-    all_df = df.copy()  # everything, for the backup file
+    all_columns = ["ID", "Patient", "Age", "Mobile", "Date", "Time", "Visit type", "Status", "Progress"]
+    shown_columns = ["ID", "Patient", "Age", "Mobile", "Date", "Time", "Visit type", "Progress"]
+    df = pd.DataFrame(rows, columns=all_columns)
+    all_df = df.copy()  # everything, including earlier days, for the backup file
 
+    # The table shows only today and upcoming days. Earlier days stay in the backup file.
+    today_text = now.date().isoformat()
+    earlier = int((df["Date"] < today_text).sum())
+    df = df[df["Date"] >= today_text]
     if not st.checkbox("Show cancelled"):
         df = df[df["Status"] == "confirmed"]
     pick_date = st.text_input("Filter by date (YYYY-MM-DD), leave empty for all")
@@ -330,14 +363,17 @@ if page == "Doctor view":
         df = df.sort_values(["Date", "Time"])
 
     st.metric("Appointments shown", len(df))
+    st.caption("Today: green = completed, red = not completed yet. Later days are plain. "
+               f"{earlier} earlier appointment(s) are not shown here. "
+               "They are saved in the database and in the backup file below.")
     if df.empty:
         st.info("No appointments to show.")
     else:
-        st.dataframe(df, hide_index=True)
-        confirmed_ids = [i for i in df["ID"] if APPOINTMENTS[i]["status"] == "confirmed"]
-        if confirmed_ids:
+        st.dataframe(df[shown_columns].style.apply(color_rows, axis=1), hide_index=True)
+        open_ids = [i for i, prog in zip(df["ID"], df["Progress"]) if prog in ("Pending", "Upcoming")]
+        if open_ids:
             st.markdown("**Cancel an appointment**")
-            cancel_id = st.selectbox("Appointment ID", confirmed_ids)
+            cancel_id = st.selectbox("Appointment ID", open_ids)
             if st.button("Cancel this appointment"):
                 tools.cancel_appointment(cancel_id)
                 save_appointments()
